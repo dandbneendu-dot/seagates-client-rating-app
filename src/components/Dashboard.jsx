@@ -1,5 +1,6 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+
 import {
   Award,
   LogOut,
@@ -15,7 +16,9 @@ import {
   UserPlus,
   ArrowRight,
   ArrowLeft,
-  CheckCircle
+  CheckCircle,
+  ChevronDown,
+  ChevronUp
 } from "lucide-react";
 
 import { supabase } from "../lib/supabase";
@@ -27,6 +30,9 @@ export default function Dashboard() {
   const {
     user,
     profile,
+    loading: authLoading,
+    profileMissing,
+    profileError,
     signOut,
     refreshProfile
   } = useAuth();
@@ -42,6 +48,9 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  // Leaderboard dropdown
+  const [expandedEmployeeId, setExpandedEmployeeId] = useState(null);
 
   // Rating form
   const [clientName, setClientName] = useState("");
@@ -106,6 +115,7 @@ export default function Dashboard() {
         employeeResult
       ] = await Promise.all([
         ratingQuery,
+
         supabase.rpc("get_leaderboard"),
 
         isAdmin
@@ -474,6 +484,130 @@ export default function Dashboard() {
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  // ==========================================
+  // AUTHENTICATION AND PROFILE STATUS SCREENS
+  // ==========================================
+
+  if (authLoading) {
+    return (
+      <div className="app-shell">
+        <main className="content">
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Checking your account...</h2>
+                <p className="muted">
+                  Please wait while we load your employee profile.
+                </p>
+              </div>
+              <RefreshCw />
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  // Show message when authenticated user has no profile
+  if (user && profileMissing) {
+    return (
+      <div className="app-shell">
+        <main className="content">
+          <section
+            className="panel"
+            style={{
+              maxWidth: "550px",
+              margin: "80px auto",
+              textAlign: "center"
+            }}
+          >
+            <div style={{
+              fontSize: "42px",
+              marginBottom: "15px"
+            }}>
+              ⚠️
+            </div>
+
+            <h2>Employee profile not found</h2>
+
+            <p className="muted">
+              Your login account exists, but your employee
+              profile could not be found in our database.
+            </p>
+
+            <p className="muted">
+              Please contact your administrator to restore
+              your employee profile.
+            </p>
+
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleSignOut}
+            >
+              <LogOut size={16} />
+              Sign out
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  // Show message when profile cannot be loaded
+  if (user && profileError) {
+    return (
+      <div className="app-shell">
+        <main className="content">
+          <section
+            className="panel"
+            style={{
+              maxWidth: "550px",
+              margin: "80px auto"
+            }}
+          >
+            <div className="panel-heading">
+              <div>
+                <h2>Unable to load your profile</h2>
+
+                <p className="muted">
+                  We encountered a problem while retrieving
+                  your employee profile.
+                </p>
+              </div>
+
+              <RefreshCw />
+            </div>
+
+            <div className="error-box">
+              {profileError}
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={refreshProfile}
+              >
+                <RefreshCw size={16} />
+                Try again
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={handleSignOut}
+              >
+                <LogOut size={16} />
+                Sign out
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
   }
 
   // ==========================================
@@ -880,7 +1014,7 @@ export default function Dashboard() {
           <Stat
             icon={<Award />}
             label="Your leaderboard rank"
-            value={myRank ? `#${myRank}` : "—"}
+            value={myRank ? `#${myRank}` : "."}
           />
 
           <Stat
@@ -1101,6 +1235,7 @@ export default function Dashboard() {
 
               <p className="muted">
                 Ranked by total rating score, then average rating.
+                Expand an employee to view all their ratings.
               </p>
             </div>
 
@@ -1121,54 +1256,177 @@ export default function Dashboard() {
                     <th>Department</th>
                     <th>Job role</th>
                     <th>Total ratings</th>
-                    <th>Total score</th>
-                    <th>Average</th>
+                    <th>5-star ratings</th>
                   </tr>
                 </thead>
 
                 <tbody>
-                  {leaderboard.map((row, index) => (
-                    <tr
-                      key={row.user_id}
-                      className={
-                        row.user_id === user.id
-                          ? "highlight-row"
-                          : ""
-                      }
-                    >
-                      <td>
-                        <span className={`rank-badge rank-${index + 1}`}>
-                          {index + 1}
-                        </span>
-                      </td>
+                  {leaderboard.map((row, index) => {
+                    const canViewRatings = true;
 
-                      <td>
-                        <strong>{row.user_name}</strong>
+                    const isExpanded =
+                      expandedEmployeeId === row.user_id;
 
-                        {row.user_id === user.id && (
-                          <span className="you-label">
-                            You
-                          </span>
+                    const employeeRatings = ratings
+                      .filter(item => item.user_id === row.user_id)
+                      .sort((a, b) =>
+                        new Date(b.rating_date) -
+                        new Date(a.rating_date)
+                      );
+
+                    return (
+                      <Fragment key={row.user_id}>
+                        <tr
+                          className={
+                            row.user_id === user?.id
+                              ? "highlight-row"
+                              : ""
+                          }
+                        >
+                          <td>
+                            <span className={`rank-badge rank-${index + 1}`}>
+                              {index + 1}
+                            </span>
+                          </td>
+
+                          <td>
+                            <div style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px"
+                            }}>
+                              <strong>{row.user_name}</strong>
+
+                              {row.user_id === user?.id && (
+                                <span className="you-label">
+                                  You
+                                </span>
+                              )}
+
+                              {canViewRatings && (
+                                <button
+                                  type="button"
+                                  className="table-action"
+                                  title={
+                                    isExpanded
+                                      ? "Hide ratings"
+                                      : "Show all ratings"
+                                  }
+                                  aria-label={
+                                    isExpanded
+                                      ? `Hide ${row.user_name} ratings`
+                                      : `Show ${row.user_name} ratings`
+                                  }
+                                  onClick={() =>
+                                    setExpandedEmployeeId(
+                                      isExpanded ? null : row.user_id
+                                    )
+                                  }
+                                >
+                                  {isExpanded ? (
+                                    <ChevronUp size={16} />
+                                  ) : (
+                                    <ChevronDown size={16} />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+
+                          <td>
+                            {row.department || "Not provided"}
+                          </td>
+
+                          <td>
+                            {row.job_role || "Not provided"}
+                          </td>
+
+                          <td>
+                            {row.total_ratings ?? 0}
+                          </td>
+
+                          <td>
+                            <strong>
+                              {row.total_5_star_ratings ?? 0}
+                            </strong>
+                          </td>
+                        </tr>
+
+                        {/* EXPANDED EMPLOYEE RATINGS */}
+                        {isExpanded && canViewRatings && (
+                          <tr>
+                            <td colSpan={6}>
+                              <div style={{
+                                padding: "12px",
+                                background: "var(--surface, #f8f9fa)",
+                                borderRadius: "8px"
+                              }}>
+                                <h3 style={{ marginTop: 0 }}>
+                                  All ratings . {row.user_name}
+                                </h3>
+
+                                <p className="muted">
+                                  Total records: {employeeRatings.length}
+                                </p>
+
+                                {employeeRatings.length > 0 ? (
+                                  <div className="table-wrap">
+                                    <table>
+                                      <thead>
+                                        <tr>
+                                          <th>Client name</th>
+                                          <th>Rating</th>
+                                          <th>Date</th>
+                                        </tr>
+                                      </thead>
+
+                                      <tbody>
+                                        {employeeRatings.map(item => (
+                                          <tr key={item.id}>
+                                            <td>
+                                              <strong>
+                                                {item.client_name}
+                                              </strong>
+                                            </td>
+
+                                            <td>
+                                              <span className="stars">
+                                                {"★".repeat(item.rating)}
+
+                                                <span>
+                                                  {"★".repeat(5 - item.rating)}
+                                                </span>
+                                              </span>
+
+                                              <small>
+                                                {" "}({item.rating}/5)
+                                              </small>
+                                            </td>
+
+                                            <td>
+                                              {item.rating_date}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                ) : (
+                                  <p className="muted">
+                                    No rating records available.
+                                  </p>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-
-                      <td>{row.department || "Not provided"}</td>
-                      <td>{row.job_role || "Not provided"}</td>
-                      <td>{row.total_ratings}</td>
-
-                      <td>
-                        <strong>{row.total_score}</strong>
-                      </td>
-
-                      <td>
-                        {Number(row.average_rating || 0).toFixed(2)} / 5
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
 
                   {!leaderboard.length && (
                     <tr>
-                      <td colSpan="7" className="empty-cell">
+                      <td colSpan={6} className="empty-cell">
                         No leaderboard entries yet.
                       </td>
                     </tr>
@@ -1191,8 +1449,8 @@ export default function Dashboard() {
 
               <p className="muted">
                 {isAdmin
-                  ? "Visible to administrators only."
-                  : "Only you and administrators can view these records."}
+                  ? "View and manage all employee rating records."
+                  : "Only the client ratings you entered are displayed here."}
               </p>
             </div>
 
@@ -1219,9 +1477,9 @@ export default function Dashboard() {
                 </thead>
 
                 <tbody>
-                  {ratings.map(item => {
+                  {(isAdmin ? ratings : myRatings).map(item => {
                     const canManage =
-                      isAdmin || item.user_id === user.id;
+                      isAdmin || item.user_id === user?.id;
 
                     return (
                       <tr key={item.id}>
@@ -1271,14 +1529,14 @@ export default function Dashboard() {
                               </button>
                             </div>
                           ) : (
-                            <span className="muted">—</span>
+                            <span className="muted">.</span>
                           )}
                         </td>
                       </tr>
                     );
                   })}
 
-                  {!ratings.length && (
+                  {!(isAdmin ? ratings : myRatings).length && (
                     <tr>
                       <td
                         colSpan={isAdmin ? 5 : 4}

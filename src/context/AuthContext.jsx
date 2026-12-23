@@ -14,13 +14,21 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [profileMissing, setProfileMissing] = useState(false);
+  const [profileError, setProfileError] = useState("");
 
   // Load the complete employee profile from Supabase
   async function loadProfile(user) {
     if (!user) {
       setProfile(null);
+      setProfileMissing(false);
+      setProfileError("");
       return null;
     }
+
+    setProfile(null);
+    setProfileMissing(false);
+    setProfileError("");
 
     const { data, error } = await supabase
       .from("profiles")
@@ -37,7 +45,11 @@ export function AuthProvider({ children }) {
 
     if (error) {
       console.error("Could not load profile:", error.message);
+
       setProfile(null);
+      setProfileMissing(false);
+      setProfileError(error.message);
+
       return null;
     }
 
@@ -46,11 +58,18 @@ export function AuthProvider({ children }) {
         "No employee profile found for this user:",
         user.id
       );
+
       setProfile(null);
+      setProfileMissing(true);
+      setProfileError("");
+
       return null;
     }
 
     setProfile(data);
+    setProfileMissing(false);
+    setProfileError("");
+
     return data;
   }
 
@@ -73,6 +92,8 @@ export function AuthProvider({ children }) {
         await loadProfile(data.session.user);
       } else {
         setProfile(null);
+        setProfileMissing(false);
+        setProfileError("");
       }
 
       if (mounted) {
@@ -91,9 +112,12 @@ export function AuthProvider({ children }) {
 
           if (!nextSession) {
             setProfile(null);
+            setProfileMissing(false);
+            setProfileError("");
             setLoading(false);
           } else {
-            // Load the profile after the authentication event
+            setLoading(true);
+
             setTimeout(async () => {
               if (mounted) {
                 await loadProfile(nextSession.user);
@@ -143,6 +167,8 @@ export function AuthProvider({ children }) {
 
     setSession(null);
     setProfile(null);
+    setProfileMissing(false);
+    setProfileError("");
   }
 
   // Refresh employee profile after saving changes
@@ -151,6 +177,7 @@ export function AuthProvider({ children }) {
 
     if (error) {
       console.error("Could not refresh session:", error.message);
+      setProfileError(error.message);
       return null;
     }
 
@@ -158,6 +185,8 @@ export function AuthProvider({ children }) {
 
     if (!currentUser) {
       setProfile(null);
+      setProfileMissing(false);
+      setProfileError("");
       return null;
     }
 
@@ -171,6 +200,8 @@ export function AuthProvider({ children }) {
         user: session?.user ?? null,
         profile,
         loading,
+        profileMissing,
+        profileError,
         signIn,
         signOut,
         refreshProfile
