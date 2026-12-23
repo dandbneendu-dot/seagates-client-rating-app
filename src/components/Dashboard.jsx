@@ -52,6 +52,12 @@ export default function Dashboard() {
   // Leaderboard dropdown
   const [expandedEmployeeId, setExpandedEmployeeId] = useState(null);
 
+  // Leaderboard sorting
+  const [sortConfig, setSortConfig] = useState({
+    key: "rank",
+    direction: "asc"
+  });
+
   // Rating form
   const [clientName, setClientName] = useState("");
   const [rating, setRating] = useState("5");
@@ -180,6 +186,79 @@ export default function Dashboard() {
     leaderboard.findIndex(
       row => row.user_id === user?.id
     ) + 1;
+
+  // ==========================================
+  // LEADERBOARD SORTING
+  // ==========================================
+
+  // Change sorting column and direction
+  function handleLeaderboardSort(key) {
+    setSortConfig(current => ({
+      key,
+      direction:
+        current.key === key && current.direction === "asc"
+          ? "desc"
+          : "asc"
+    }));
+  }
+
+  // Preserve original leaderboard ranks
+  const originalRanks = useMemo(() => {
+    return new Map(
+      leaderboard.map((row, index) => [
+        row.user_id,
+        index + 1
+      ])
+    );
+  }, [leaderboard]);
+
+  // Sort leaderboard records
+  const sortedLeaderboard = useMemo(() => {
+    const sorted = [...leaderboard];
+
+    sorted.sort((a, b) => {
+      const { key, direction } = sortConfig;
+
+      let comparison = 0;
+
+      if (key === "rank") {
+        comparison =
+          (originalRanks.get(a.user_id) || 0) -
+          (originalRanks.get(b.user_id) || 0);
+      } else if (
+        key === "total_ratings" ||
+        key === "total_5_star_ratings"
+      ) {
+        comparison =
+          Number(a[key] || 0) -
+          Number(b[key] || 0);
+      } else {
+        const valueA = String(
+          key === "employee"
+            ? a.user_name || ""
+            : a[key] || ""
+        ).toLowerCase();
+
+        const valueB = String(
+          key === "employee"
+            ? b.user_name || ""
+            : b[key] || ""
+        ).toLowerCase();
+
+        comparison = valueA.localeCompare(valueB);
+      }
+
+      return direction === "asc"
+        ? comparison
+        : -comparison;
+    });
+
+    return sorted;
+  }, [leaderboard, sortConfig, originalRanks]);
+
+  // ==========================================
+  // PROFILE SETUP
+  // ==========================================
 
   // STEP 1: Validate first-login profile details
   function goToProfileConfirmation(event) {
@@ -335,6 +414,10 @@ export default function Dashboard() {
     }
   }
 
+  // ==========================================
+  // CLIENT RATINGS
+  // ==========================================
+
   // Save client rating
   async function saveRating(event) {
     event.preventDefault();
@@ -417,6 +500,10 @@ export default function Dashboard() {
       await loadData();
     }
   }
+
+  // ==========================================
+  // EMPLOYEE ACCOUNT CREATION
+  // ==========================================
 
   // Admin creates employee account
   async function createEmployee(event) {
@@ -1239,7 +1326,8 @@ export default function Dashboard() {
 
               <p className="muted">
                 Ranked by total rating score, then average rating.
-                Expand an employee to view all their ratings.
+                Click any column heading to sort. Expand an employee
+                to view all their ratings.
               </p>
             </div>
 
@@ -1255,21 +1343,71 @@ export default function Dashboard() {
               <table>
                 <thead>
                   <tr>
-                    <th>Rank</th>
-                    <th>Employee</th>
-                    <th>Department</th>
-                    <th>Job role</th>
-                    <th>Total ratings</th>
-                    <th>5-star ratings</th>
+                    {[
+                      { key: "rank", label: "Rank" },
+                      { key: "employee", label: "Employee" },
+                      { key: "department", label: "Department" },
+                      { key: "job_role", label: "Job role" },
+                      { key: "total_ratings", label: "Total ratings" },
+                      {
+                        key: "total_5_star_ratings",
+                        label: "5-star ratings"
+                      }
+                    ].map(column => (
+                      <th key={column.key}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleLeaderboardSort(column.key)
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: 0,
+                            border: "none",
+                            background: "transparent",
+                            font: "inherit",
+                            fontWeight: 700,
+                            color: "inherit",
+                            cursor: "pointer",
+                            whiteSpace: "nowrap"
+                          }}
+                          title={`Sort by ${column.label}`}
+                        >
+                          {column.label}
+
+                          {sortConfig.key === column.key ? (
+                            sortConfig.direction === "asc" ? (
+                              <ChevronUp size={15} />
+                            ) : (
+                              <ChevronDown size={15} />
+                            )
+                          ) : (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                opacity: 0.35
+                              }}
+                            >
+                              ↕
+                            </span>
+                          )}
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
 
                 <tbody>
-                  {leaderboard.map((row, index) => {
+                  {sortedLeaderboard.map(row => {
                     const canViewRatings = true;
 
                     const isExpanded =
                       expandedEmployeeId === row.user_id;
+
+                    const originalRank =
+                      originalRanks.get(row.user_id);
 
                     const employeeRatings = ratings
                       .filter(item => item.user_id === row.user_id)
@@ -1288,25 +1426,22 @@ export default function Dashboard() {
                           }
                         >
                           <td>
-                            <span className={`rank-badge rank-${index + 1}`}>
-                              {index + 1}
+                            <span
+                              className={`rank-badge rank-${originalRank}`}
+                            >
+                              {originalRank}
                             </span>
                           </td>
 
+                          {/* DROPDOWN BEFORE EMPLOYEE NAME */}
                           <td>
-                            <div style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "8px"
-                            }}>
-                              <strong>{row.user_name}</strong>
-
-                              {row.user_id === user?.id && (
-                                <span className="you-label">
-                                  You
-                                </span>
-                              )}
-
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8
+                              }}
+                            >
                               {canViewRatings && (
                                 <button
                                   type="button"
@@ -1321,6 +1456,7 @@ export default function Dashboard() {
                                       ? `Hide ${row.user_name} ratings`
                                       : `Show ${row.user_name} ratings`
                                   }
+                                  aria-expanded={isExpanded}
                                   onClick={() =>
                                     setExpandedEmployeeId(
                                       isExpanded ? null : row.user_id
@@ -1333,6 +1469,14 @@ export default function Dashboard() {
                                     <ChevronDown size={16} />
                                   )}
                                 </button>
+                              )}
+
+                              <strong>{row.user_name}</strong>
+
+                              {row.user_id === user?.id && (
+                                <span className="you-label">
+                                  You
+                                </span>
                               )}
                             </div>
                           </td>
@@ -1360,11 +1504,13 @@ export default function Dashboard() {
                         {isExpanded && canViewRatings && (
                           <tr>
                             <td colSpan={6}>
-                              <div style={{
-                                padding: "12px",
-                                background: "var(--surface, #f8f9fa)",
-                                borderRadius: "8px"
-                              }}>
+                              <div
+                                style={{
+                                  padding: 12,
+                                  background: "var(--surface, #f8f9fa)",
+                                  borderRadius: 8
+                                }}
+                              >
                                 <h3 style={{ marginTop: 0 }}>
                                   All ratings . {row.user_name}
                                 </h3>
@@ -1428,7 +1574,7 @@ export default function Dashboard() {
                     );
                   })}
 
-                  {!leaderboard.length && (
+                  {!sortedLeaderboard.length && (
                     <tr>
                       <td colSpan={6} className="empty-cell">
                         No leaderboard entries yet.
