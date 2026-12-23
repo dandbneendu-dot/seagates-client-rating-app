@@ -15,25 +15,43 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Load employee profile
+  // Load the complete employee profile from Supabase
   async function loadProfile(user) {
     if (!user) {
       setProfile(null);
-      return;
+      return null;
     }
 
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, full_name, username, role")
+      .select(`
+        id,
+        full_name,
+        username,
+        role,
+        department,
+        job_role
+      `)
       .eq("id", user.id)
-      .single();
+      .maybeSingle();
 
     if (error) {
       console.error("Could not load profile:", error.message);
       setProfile(null);
-    } else {
-      setProfile(data);
+      return null;
     }
+
+    if (!data) {
+      console.warn(
+        "No employee profile found for this user:",
+        user.id
+      );
+      setProfile(null);
+      return null;
+    }
+
+    setProfile(data);
+    return data;
   }
 
   // Check existing login session
@@ -51,7 +69,11 @@ export function AuthProvider({ children }) {
 
       setSession(data.session);
 
-      await loadProfile(data.session?.user);
+      if (data.session?.user) {
+        await loadProfile(data.session.user);
+      } else {
+        setProfile(null);
+      }
 
       if (mounted) {
         setLoading(false);
@@ -63,14 +85,23 @@ export function AuthProvider({ children }) {
     const { data: listener } =
       supabase.auth.onAuthStateChange(
         (_event, nextSession) => {
+          if (!mounted) return;
+
           setSession(nextSession);
 
           if (!nextSession) {
             setProfile(null);
             setLoading(false);
           } else {
-            setTimeout(() => {
-              loadProfile(nextSession.user);
+            // Load the profile after the authentication event
+            setTimeout(async () => {
+              if (mounted) {
+                await loadProfile(nextSession.user);
+
+                if (mounted) {
+                  setLoading(false);
+                }
+              }
             }, 0);
           }
         }
@@ -84,8 +115,10 @@ export function AuthProvider({ children }) {
 
   // Login using username-generated internal email
   async function signIn(username, password) {
+    const cleanUsername = username.trim().toLowerCase();
+
     const email =
-      `${username.trim().toLowerCase()}@seagates-login.invalid`;
+      `${cleanUsername}@seagates-login.invalid`;
 
     const { data, error } =
       await supabase.auth.signInWithPassword({
@@ -94,6 +127,8 @@ export function AuthProvider({ children }) {
       });
 
     if (error) throw error;
+
+    setSession(data.session);
 
     await loadProfile(data.user);
 
@@ -110,9 +145,23 @@ export function AuthProvider({ children }) {
     setProfile(null);
   }
 
-  // Refresh employee profile
+  // Refresh employee profile after saving changes
   async function refreshProfile() {
-    await loadProfile(session?.user);
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) {
+      console.error("Could not refresh session:", error.message);
+      return null;
+    }
+
+    const currentUser = data.session?.user;
+
+    if (!currentUser) {
+      setProfile(null);
+      return null;
+    }
+
+    return await loadProfile(currentUser);
   }
 
   return (
