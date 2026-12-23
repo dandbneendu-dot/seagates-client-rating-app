@@ -1,5 +1,5 @@
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Award,
@@ -48,9 +48,6 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-
-  // Leaderboard dropdown
-  const [expandedEmployeeId, setExpandedEmployeeId] = useState(null);
 
   // Leaderboard sorting
   const [sortConfig, setSortConfig] = useState({
@@ -111,7 +108,7 @@ export default function Dashboard() {
       const ratingQuery = supabase
         .from("ratings")
         .select(
-          "id, client_name, user_id, rating, rating_date, created_at, profiles(full_name)"
+          "id, client_name, user_id, rating, rating_date, created_at, is_approved, profiles(full_name)"
         )
         .order("rating_date", { ascending: false });
 
@@ -121,9 +118,7 @@ export default function Dashboard() {
         employeeResult
       ] = await Promise.all([
         ratingQuery,
-
         supabase.rpc("get_leaderboard"),
-
         isAdmin
           ? supabase
               .from("profiles")
@@ -191,7 +186,6 @@ export default function Dashboard() {
   // LEADERBOARD SORTING
   // ==========================================
 
-  // Change sorting column and direction
   function handleLeaderboardSort(key) {
     setSortConfig(current => ({
       key,
@@ -212,7 +206,7 @@ export default function Dashboard() {
     );
   }, [leaderboard]);
 
-  // Sort leaderboard records
+  // Sort leaderboard records without changing original rank numbers
   const sortedLeaderboard = useMemo(() => {
     const sorted = [...leaderboard];
 
@@ -260,7 +254,6 @@ export default function Dashboard() {
   // PROFILE SETUP
   // ==========================================
 
-  // STEP 1: Validate first-login profile details
   function goToProfileConfirmation(event) {
     event.preventDefault();
 
@@ -278,7 +271,6 @@ export default function Dashboard() {
     setProfileStep(2);
   }
 
-  // STEP 2: Save first-login employee profile
   async function saveEmployeeProfile() {
     if (!user?.id) {
       setError("Your login session could not be found. Please sign in again.");
@@ -418,7 +410,8 @@ export default function Dashboard() {
   // CLIENT RATINGS
   // ==========================================
 
-  // Save client rating
+  // Save a new rating or update an existing rating.
+  // Every submission or edit goes back to pending approval.
   async function saveRating(event) {
     event.preventDefault();
 
@@ -429,36 +422,41 @@ export default function Dashboard() {
     const payload = {
       client_name: clientName.trim(),
       rating: Number(rating),
-      rating_date: ratingDate
+      rating_date: ratingDate,
+      is_approved: false
     };
 
-    const result = editing
-      ? await supabase
-          .from("ratings")
-          .update(payload)
-          .eq("id", editing.id)
-      : await supabase
-          .from("ratings")
-          .insert({
-            ...payload,
-            user_id: user.id
-          });
+    try {
+      const result = editing
+        ? await supabase
+            .from("ratings")
+            .update(payload)
+            .eq("id", editing.id)
+        : await supabase
+            .from("ratings")
+            .insert({
+              ...payload,
+              user_id: user.id
+            });
 
-    setSaving(false);
+      if (result.error) {
+        setError(result.error.message);
+        return;
+      }
 
-    if (result.error) {
-      setError(result.error.message);
-      return;
+      setNotice(
+        editing
+          ? "Rating updated successfully. It is now pending approval."
+          : "Rating submitted successfully. It is now pending approval."
+      );
+
+      resetForm();
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Unable to save the rating.");
+    } finally {
+      setSaving(false);
     }
-
-    setNotice(
-      editing
-        ? "Rating updated successfully."
-        : "Rating submitted successfully."
-    );
-
-    resetForm();
-    await loadData();
   }
 
   // Edit rating
@@ -505,7 +503,6 @@ export default function Dashboard() {
   // EMPLOYEE ACCOUNT CREATION
   // ==========================================
 
-  // Admin creates employee account
   async function createEmployee(event) {
     event.preventDefault();
 
@@ -962,9 +959,10 @@ export default function Dashboard() {
             <button
               className="secondary-button"
               onClick={loadData}
+              disabled={loading}
             >
               <RefreshCw size={16} />
-              Refresh
+              {loading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
         </div>
@@ -1105,7 +1103,7 @@ export default function Dashboard() {
           <Stat
             icon={<Award />}
             label="Your leaderboard rank"
-            value={myRank ? `#${myRank}` : "."}
+            value={myRank ? `#${myRank}` : "-"}
           />
 
           <Stat
@@ -1133,6 +1131,8 @@ export default function Dashboard() {
 
               <p className="muted">
                 Enter the client details and select a score from 1 to 5.
+                Submitted ratings must be approved before counting
+                towards the leaderboard.
               </p>
             </div>
           </div>
@@ -1318,16 +1318,148 @@ export default function Dashboard() {
           </section>
         )}
 
-        {/* LEADERBOARD */}
+        {/* CLIENT RATING RECORDS */}
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>
+                {isAdmin
+                  ? "All client rating records"
+                  : "Your client rating records"}
+              </h2>
+
+              <p className="muted">
+                {isAdmin
+                  ? "View and manage all employee rating records."
+                  : "Only the client ratings you entered are displayed here."}
+              </p>
+            </div>
+
+            <ClipboardList />
+          </div>
+
+          {loading ? (
+            <p className="muted">
+              Loading records...
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Client</th>
+
+                    {isAdmin && <th>Employee</th>}
+
+                    <th>Rating</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {(isAdmin ? ratings : myRatings).map(item => {
+                    const canManage =
+                      isAdmin || item.user_id === user?.id;
+
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{item.client_name}</strong>
+                        </td>
+
+                        {isAdmin && (
+                          <td>
+                            {item.profiles?.full_name || "Unknown"}
+                          </td>
+                        )}
+
+                        <td>
+                          <span className="stars">
+                            {"★".repeat(item.rating)}
+                            <span>
+                              {"★".repeat(5 - item.rating)}
+                            </span>
+                          </span>
+
+                          <small>
+                            ({item.rating}/5)
+                          </small>
+                        </td>
+
+                        <td>{item.rating_date}</td>
+
+                        <td>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: item.is_approved
+                                ? "#247443"
+                                : "#b7791f"
+                            }}
+                          >
+                            {item.is_approved
+                              ? "Approved"
+                              : "Pending"}
+                          </span>
+                        </td>
+
+                        <td>
+                          {canManage ? (
+                            <div className="row-actions">
+                              <button
+                                className="table-action"
+                                onClick={() => startEdit(item)}
+                                title="Edit"
+                                type="button"
+                              >
+                                <Pencil size={15} />
+                              </button>
+
+                              <button
+                                className="table-action danger"
+                                onClick={() => deleteRating(item.id)}
+                                title="Delete"
+                                type="button"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="muted">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {!(isAdmin ? ratings : myRatings).length && (
+                    <tr>
+                      <td
+                        colSpan={isAdmin ? 6 : 5}
+                        className="empty-cell"
+                      >
+                        No rating records yet. Add your first rating above.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* LEADERBOARD. APPROVED COUNTS ONLY */}
         <section className="panel">
           <div className="panel-heading">
             <div>
               <h2>Leaderboard</h2>
 
               <p className="muted">
-                Ranked by total rating score, then average rating.
-                Click any column heading to sort. Expand an employee
-                to view all their ratings.
+                Only approved client ratings are counted.
+                Click any column heading to sort the leaderboard.
               </p>
             </div>
 
@@ -1401,176 +1533,56 @@ export default function Dashboard() {
 
                 <tbody>
                   {sortedLeaderboard.map(row => {
-                    const canViewRatings = true;
-
-                    const isExpanded =
-                      expandedEmployeeId === row.user_id;
-
                     const originalRank =
                       originalRanks.get(row.user_id);
 
-                    const employeeRatings = ratings
-                      .filter(item => item.user_id === row.user_id)
-                      .sort((a, b) =>
-                        new Date(b.rating_date) -
-                        new Date(a.rating_date)
-                      );
-
                     return (
-                      <Fragment key={row.user_id}>
-                        <tr
-                          className={
-                            row.user_id === user?.id
-                              ? "highlight-row"
-                              : ""
-                          }
-                        >
-                          <td>
-                            <span
-                              className={`rank-badge rank-${originalRank}`}
-                            >
-                              {originalRank}
+                      <tr
+                        key={row.user_id}
+                        className={
+                          row.user_id === user?.id
+                            ? "highlight-row"
+                            : ""
+                        }
+                      >
+                        <td>
+                          <span
+                            className={`rank-badge rank-${originalRank}`}
+                          >
+                            {originalRank}
+                          </span>
+                        </td>
+
+                        <td>
+                          <strong>{row.user_name}</strong>
+
+                          {row.user_id === user?.id && (
+                            <span className="you-label">
+                              {" "}You
                             </span>
-                          </td>
+                          )}
+                        </td>
 
-                          {/* DROPDOWN BEFORE EMPLOYEE NAME */}
-                          <td>
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 8
-                              }}
-                            >
-                              {canViewRatings && (
-                                <button
-                                  type="button"
-                                  className="table-action"
-                                  title={
-                                    isExpanded
-                                      ? "Hide ratings"
-                                      : "Show all ratings"
-                                  }
-                                  aria-label={
-                                    isExpanded
-                                      ? `Hide ${row.user_name} ratings`
-                                      : `Show ${row.user_name} ratings`
-                                  }
-                                  aria-expanded={isExpanded}
-                                  onClick={() =>
-                                    setExpandedEmployeeId(
-                                      isExpanded ? null : row.user_id
-                                    )
-                                  }
-                                >
-                                  {isExpanded ? (
-                                    <ChevronUp size={16} />
-                                  ) : (
-                                    <ChevronDown size={16} />
-                                  )}
-                                </button>
-                              )}
+                        <td>
+                          {row.department || "Not provided"}
+                        </td>
 
-                              <strong>{row.user_name}</strong>
+                        <td>
+                          {row.job_role || "Not provided"}
+                        </td>
 
-                              {row.user_id === user?.id && (
-                                <span className="you-label">
-                                  You
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td>
-                            {row.department || "Not provided"}
-                          </td>
-
-                          <td>
-                            {row.job_role || "Not provided"}
-                          </td>
-
-                          <td>
+                        <td>
+                          <strong>
                             {row.total_ratings ?? 0}
-                          </td>
+                          </strong>
+                        </td>
 
-                          <td>
-                            <strong>
-                              {row.total_5_star_ratings ?? 0}
-                            </strong>
-                          </td>
-                        </tr>
-
-                        {/* EXPANDED EMPLOYEE RATINGS */}
-                        {isExpanded && canViewRatings && (
-                          <tr>
-                            <td colSpan={6}>
-                              <div
-                                style={{
-                                  padding: 12,
-                                  background: "var(--surface, #f8f9fa)",
-                                  borderRadius: 8
-                                }}
-                              >
-                                <h3 style={{ marginTop: 0 }}>
-                                  All ratings . {row.user_name}
-                                </h3>
-
-                                <p className="muted">
-                                  Total records: {employeeRatings.length}
-                                </p>
-
-                                {employeeRatings.length > 0 ? (
-                                  <div className="table-wrap">
-                                    <table>
-                                      <thead>
-                                        <tr>
-                                          <th>Client name</th>
-                                          <th>Rating</th>
-                                          <th>Date</th>
-                                        </tr>
-                                      </thead>
-
-                                      <tbody>
-                                        {employeeRatings.map(item => (
-                                          <tr key={item.id}>
-                                            <td>
-                                              <strong>
-                                                {item.client_name}
-                                              </strong>
-                                            </td>
-
-                                            <td>
-                                              <span className="stars">
-                                                {"★".repeat(item.rating)}
-
-                                                <span>
-                                                  {"★".repeat(5 - item.rating)}
-                                                </span>
-                                              </span>
-
-                                              <small>
-                                                {" "}({item.rating}/5)
-                                              </small>
-                                            </td>
-
-                                            <td>
-                                              {item.rating_date}
-                                            </td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                ) : (
-                                  <p className="muted">
-                                    No rating records available.
-                                  </p>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
+                        <td>
+                          <strong>
+                            {row.total_5_star_ratings ?? 0}
+                          </strong>
+                        </td>
+                      </tr>
                     );
                   })}
 
@@ -1578,121 +1590,6 @@ export default function Dashboard() {
                     <tr>
                       <td colSpan={6} className="empty-cell">
                         No leaderboard entries yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        {/* CLIENT RATING RECORDS */}
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>
-                {isAdmin
-                  ? "All client rating records"
-                  : "Your client rating records"}
-              </h2>
-
-              <p className="muted">
-                {isAdmin
-                  ? "View and manage all employee rating records."
-                  : "Only the client ratings you entered are displayed here."}
-              </p>
-            </div>
-
-            <ClipboardList />
-          </div>
-
-          {loading ? (
-            <p className="muted">
-              Loading records...
-            </p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Client</th>
-
-                    {isAdmin && <th>Employee</th>}
-
-                    <th>Rating</th>
-                    <th>Date</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {(isAdmin ? ratings : myRatings).map(item => {
-                    const canManage =
-                      isAdmin || item.user_id === user?.id;
-
-                    return (
-                      <tr key={item.id}>
-                        <td>
-                          <strong>{item.client_name}</strong>
-                        </td>
-
-                        {isAdmin && (
-                          <td>
-                            {item.profiles?.full_name || "Unknown"}
-                          </td>
-                        )}
-
-                        <td>
-                          <span className="stars">
-                            {"★".repeat(item.rating)}
-
-                            <span>
-                              {"★".repeat(5 - item.rating)}
-                            </span>
-                          </span>
-
-                          <small>
-                            ({item.rating}/5)
-                          </small>
-                        </td>
-
-                        <td>{item.rating_date}</td>
-
-                        <td>
-                          {canManage ? (
-                            <div className="row-actions">
-                              <button
-                                className="table-action"
-                                onClick={() => startEdit(item)}
-                                title="Edit"
-                              >
-                                <Pencil size={15} />
-                              </button>
-
-                              <button
-                                className="table-action danger"
-                                onClick={() => deleteRating(item.id)}
-                                title="Delete"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="muted">.</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {!(isAdmin ? ratings : myRatings).length && (
-                    <tr>
-                      <td
-                        colSpan={isAdmin ? 5 : 4}
-                        className="empty-cell"
-                      >
-                        No rating records yet. Add your first rating above.
                       </td>
                     </tr>
                   )}
