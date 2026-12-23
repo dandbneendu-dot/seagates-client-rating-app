@@ -623,9 +623,11 @@ export default function Dashboard() {
       <div className="app-shell">
         <header className="topbar">
           <div className="brand">
-            <div className="brand-icon small">
-              <Star size={18} fill="currentColor" />
-            </div>
+            <img
+              src="/seagates-logo.png"
+              alt="Seagates"
+              style={{ height: 36, width: "auto", display: "block" }}
+            />
 
             <div>
               <strong>Client Ratings</strong>
@@ -804,9 +806,11 @@ export default function Dashboard() {
       {/* HEADER */}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-icon small">
-            <Star size={18} fill="currentColor" />
-          </div>
+          <img
+            src="/seagates-logo.png"
+            alt="Seagates"
+            style={{ height: 36, width: "auto", display: "block" }}
+          />
 
           <div>
             <strong>Client Ratings</strong>

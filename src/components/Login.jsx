@@ -103,9 +103,11 @@ export default function Login() {
     <main className="login-page">
       <section className="login-card">
 
-        <div className="brand-icon">
-          <Star size={27} fill="currentColor" />
-        </div>
+        <img
+          src="/seagates-logo.png"
+          alt="Seagates"
+          style={{ width: 180, height: "auto", margin: "0 auto 1rem", display: "block" }}
+        />
 
         <p className="eyebrow">TEAM PERFORMANCE</p>
 
