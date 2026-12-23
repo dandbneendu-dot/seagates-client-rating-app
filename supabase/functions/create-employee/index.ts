@@ -22,7 +22,6 @@ function response(
 }
 
 Deno.serve(async (req: Request) => {
-  // Handle browser preflight requests.
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -37,12 +36,25 @@ Deno.serve(async (req: Request) => {
 
     if (!supabaseUrl || !serviceRoleKey) {
       console.error("Missing Supabase server environment variables.");
+
       return response(
         { error: "Server configuration error." },
         500
       );
     }
 
+    const authorization = req.headers.get("Authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      return response(
+        { error: "You must be logged in." },
+        401
+      );
+    }
+
+    const token = authorization.replace("Bearer ", "");
+
+    // Create privileged server-side Supabase client.
     const supabaseAdmin = createClient(
       supabaseUrl,
       serviceRoleKey,
@@ -53,6 +65,19 @@ Deno.serve(async (req: Request) => {
         },
       }
     );
+
+    // Verify the logged-in user.
+    const {
+      data: { user },
+      error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+
+    if (authError || !user) {
+      return response(
+        { error: "Your session is invalid. Please sign in again." },
+        401
+      );
+    }
 
     const body = await req.json();
 
@@ -66,15 +91,20 @@ Deno.serve(async (req: Request) => {
         ? body.username.trim().toLowerCase()
         : "";
 
-    const password =
-      typeof body.password === "string"
-        ? body.password
+    const department =
+      typeof body.department === "string"
+        ? body.department.trim()
         : "";
 
-    // Validate the employee's details.
+    const jobRole =
+      typeof body.jobRole === "string"
+        ? body.jobRole.trim()
+        : "";
+
+    // Validate submitted details.
     if (fullName.length < 2 || fullName.length > 100) {
       return response(
-        { error: "Please enter a valid full name." },
+        { error: "Full name must be between 2 and 100 characters." },
         400
       );
     }
@@ -89,23 +119,72 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    if (password.length < 8) {
+    if (!department || department.length > 100) {
       return response(
-        { error: "Password must contain at least 8 characters." },
+        { error: "Please enter a valid department." },
         400
       );
     }
 
-    // Check whether the username is already registered.
-    const { data: existingProfile, error: lookupError } =
-      await supabaseAdmin
-        .from("profiles")
-        .select("id")
-        .ilike("username", username)
-        .maybeSingle();
+    if (!jobRole || jobRole.length > 100) {
+      return response(
+        { error: "Please enter a valid job role." },
+        400
+      );
+    }
 
-    if (lookupError) {
-      console.error("Username lookup failed:", lookupError.message);
+    // Get the caller's own employee profile.
+    const {
+      data: currentProfile,
+      error: profileError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .select("id, username, role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError || !currentProfile) {
+      console.error(
+        "Profile lookup failed:",
+        profileError?.message
+      );
+
+      return response(
+        { error: "Your employee profile could not be found." },
+        404
+      );
+    }
+
+    // Only employees can use this self-service function.
+    if (currentProfile.role !== "employee") {
+      return response(
+        { error: "This profile editing function is for employees only." },
+        403
+      );
+    }
+
+    const oldUsername =
+      (currentProfile.username || "").toLowerCase();
+
+    const oldEmail = user.email;
+
+    // Check whether another employee already uses this username.
+    const {
+      data: existingProfile,
+      error: usernameError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .eq("username", username)
+      .neq("id", user.id)
+      .maybeSingle();
+
+    if (usernameError) {
+      console.error(
+        "Username lookup failed:",
+        usernameError.message
+      );
+
       return response(
         { error: "Could not check username availability." },
         500
@@ -122,54 +201,114 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Create an internal login email from the username.
-    // Employees do not need to provide a real email address.
-    const email = `${username}@seagates-login.invalid`;
+    const newEmail =
+      `${username}@seagates-login.invalid`;
 
-    // Create the account using Supabase Admin.
-    // Email confirmation is enabled automatically.
-    // The database trigger creates the employee profile with role "employee".
-    const { data, error: createError } =
-      await supabaseAdmin.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: {
-          full_name: fullName,
-          username,
-        },
-      });
+    const usernameChanged = username !== oldUsername;
 
-    if (createError) {
-      console.error("Account creation failed:", createError.message);
+    // Update the Supabase Auth login email if username changed.
+    if (usernameChanged) {
+      const {
+        error: emailError,
+      } = await supabaseAdmin.auth.admin.updateUserById(
+        user.id,
+        {
+          email: newEmail,
+          email_confirm: true,
+          user_metadata: {
+            ...user.user_metadata,
+            full_name: fullName,
+            username,
+          },
+        }
+      );
 
-      const errorMessage = createError.message.toLowerCase();
+      if (emailError) {
+        console.error(
+          "Login username update failed:",
+          emailError.message
+        );
 
-      if (
-        errorMessage.includes("already") ||
-        errorMessage.includes("duplicate") ||
-        errorMessage.includes("unique")
-      ) {
         return response(
           {
             error:
-              "This username is already taken. Please choose another username.",
+              "Could not update your login username. Please try again.",
+          },
+          400
+        );
+      }
+    }
+
+    // Update the employee's profile details.
+    const {
+      data: updatedProfile,
+      error: updateError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        full_name: fullName,
+        username,
+        department,
+        job_role: jobRole,
+      })
+      .eq("id", user.id)
+      .select(
+        "id, full_name, username, department, job_role, role"
+      )
+      .single();
+
+    if (updateError || !updatedProfile) {
+      console.error(
+        "Profile update failed:",
+        updateError?.message
+      );
+
+      // Restore the old Auth email if the profile update fails.
+      if (usernameChanged && oldEmail) {
+        const {
+          error: rollbackError,
+        } = await supabaseAdmin.auth.admin.updateUserById(
+          user.id,
+          {
+            email: oldEmail,
+            email_confirm: true,
+            user_metadata: user.user_metadata,
+          }
+        );
+
+        if (rollbackError) {
+          console.error(
+            "Email rollback failed:",
+            rollbackError.message
+          );
+        }
+      }
+
+      if (updateError?.code === "23505") {
+        return response(
+          {
+            error:
+              "This username is already taken. Please choose another.",
           },
           409
         );
       }
 
       return response(
-        { error: "Could not create the employee account." },
-        400
+        {
+          error:
+            "Could not save your profile. Please try again.",
+        },
+        500
       );
     }
 
     return response({
       success: true,
-      message: "Employee account created successfully.",
-      userId: data.user.id,
+      message: "Your profile has been updated successfully.",
+      profile: updatedProfile,
     });
+
   } catch (error) {
     console.error("Unexpected function error:", error);
 

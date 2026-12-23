@@ -56,15 +56,21 @@ export default function Dashboard() {
   const [employeePassword, setEmployeePassword] = useState("");
   const [creatingEmployee, setCreatingEmployee] = useState(false);
 
-  // Employee profile setup
+  // First-login profile setup
   const [profileName, setProfileName] = useState("");
   const [department, setDepartment] = useState("");
   const [jobRole, setJobRole] = useState("");
   const [profileStep, setProfileStep] = useState(1);
   const [savingProfile, setSavingProfile] = useState(false);
-
-  // Allows immediate dashboard navigation after successful save
   const [profileSaved, setProfileSaved] = useState(false);
+
+  // Edit existing employee profile
+  const [showProfileEditor, setShowProfileEditor] = useState(false);
+  const [editProfileName, setEditProfileName] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editDepartment, setEditDepartment] = useState("");
+  const [editJobRole, setEditJobRole] = useState("");
+  const [updatingProfile, setUpdatingProfile] = useState(false);
 
   // Check whether employee profile is complete
   const profileComplete =
@@ -72,7 +78,7 @@ export default function Dashboard() {
     Boolean(profile?.department?.trim()) &&
     Boolean(profile?.job_role?.trim());
 
-  // Load saved employee details into form
+  // Load saved employee details into first-login form
   useEffect(() => {
     if (profile) {
       setProfileName(profile.full_name || "");
@@ -165,7 +171,7 @@ export default function Dashboard() {
       row => row.user_id === user?.id
     ) + 1;
 
-  // STEP 1: Validate details and move to confirmation
+  // STEP 1: Validate first-login profile details
   function goToProfileConfirmation(event) {
     event.preventDefault();
 
@@ -183,7 +189,7 @@ export default function Dashboard() {
     setProfileStep(2);
   }
 
-  // STEP 2: Save employee profile
+  // STEP 2: Save first-login employee profile
   async function saveEmployeeProfile() {
     if (!user?.id) {
       setError("Your login session could not be found. Please sign in again.");
@@ -203,7 +209,7 @@ export default function Dashboard() {
           job_role: jobRole.trim()
         })
         .eq("id", user.id)
-        .select("id, full_name, department, job_role")
+        .select("id, full_name, username, department, job_role")
         .single();
 
       if (updateError) {
@@ -216,21 +222,106 @@ export default function Dashboard() {
         return;
       }
 
-      // Update local profile state through AuthContext
       await refreshProfile();
 
-      // Allow the main dashboard to display immediately
       setProfileSaved(true);
-
       setNotice("Your employee profile has been saved successfully.");
 
-      // Load dashboard data
       await loadData();
-
     } catch (err) {
       setError(err.message || "Unable to save your profile.");
     } finally {
       setSavingProfile(false);
+    }
+  }
+
+  // Open the existing profile editor
+  function openProfileEditor() {
+    setEditProfileName(profile?.full_name || "");
+    setEditUsername(profile?.username || "");
+    setEditDepartment(profile?.department || "");
+    setEditJobRole(profile?.job_role || "");
+
+    setShowProfileEditor(true);
+    setError("");
+    setNotice("");
+  }
+
+  // Update employee profile and login username
+  async function updateEmployeeProfile(event) {
+    event.preventDefault();
+
+    const cleanUsername = editUsername.trim().toLowerCase();
+
+    if (
+      editProfileName.trim().length < 2 ||
+      editProfileName.trim().length > 100 ||
+      !/^[a-z0-9_]{3,20}$/.test(cleanUsername) ||
+      !editDepartment.trim() ||
+      editDepartment.trim().length > 100 ||
+      !editJobRole.trim() ||
+      editJobRole.trim().length > 100
+    ) {
+      setError(
+        "Please enter valid details in all fields. Usernames must contain 3-20 letters, numbers or underscores."
+      );
+      return;
+    }
+
+    setUpdatingProfile(true);
+    setError("");
+    setNotice("");
+
+    try {
+      const {
+        data,
+        error: invokeError
+      } = await supabase.functions.invoke(
+        "update-employee-profile",
+        {
+          body: {
+            fullName: editProfileName.trim(),
+            username: cleanUsername,
+            department: editDepartment.trim(),
+            jobRole: editJobRole.trim()
+          }
+        }
+      );
+
+      if (invokeError) {
+        let message = invokeError.message;
+
+        try {
+          const details = await invokeError.context?.json();
+
+          if (details?.error) {
+            message = details.error;
+          }
+        } catch {
+          // Keep original error message.
+        }
+
+        throw new Error(message);
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      if (!data?.success) {
+        throw new Error("Your profile could not be updated.");
+      }
+
+      await refreshProfile();
+
+      setShowProfileEditor(false);
+      setNotice("Your profile has been updated successfully.");
+
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Unable to update your profile.");
+    } finally {
+      setUpdatingProfile(false);
     }
   }
 
@@ -369,7 +460,6 @@ export default function Dashboard() {
       setEmployeePassword("");
 
       await loadData();
-
     } catch (err) {
       setError(err.message || "Unable to create employee account.");
     } finally {
@@ -397,7 +487,6 @@ export default function Dashboard() {
   ) {
     return (
       <div className="app-shell">
-
         <header className="topbar">
           <div className="brand">
             <div className="brand-icon small">
@@ -420,20 +509,14 @@ export default function Dashboard() {
         </header>
 
         <main className="content">
-
           <section className="panel">
-
             {profileStep === 1 ? (
               <>
                 <div className="panel-heading">
                   <div>
-                    <p className="eyebrow">
-                      STEP 1 OF 2
-                    </p>
+                    <p className="eyebrow">STEP 1 OF 2</p>
 
-                    <h2>
-                      Complete your employee profile
-                    </h2>
+                    <h2>Complete your employee profile</h2>
 
                     <p className="muted">
                       Please provide your details before continuing.
@@ -459,9 +542,7 @@ export default function Dashboard() {
 
                     <input
                       value={profileName}
-                      onChange={e =>
-                        setProfileName(e.target.value)
-                      }
+                      onChange={e => setProfileName(e.target.value)}
                       placeholder="Enter your full name"
                       required
                       minLength={2}
@@ -474,9 +555,7 @@ export default function Dashboard() {
 
                     <input
                       value={department}
-                      onChange={e =>
-                        setDepartment(e.target.value)
-                      }
+                      onChange={e => setDepartment(e.target.value)}
                       placeholder="Enter your department"
                       required
                       maxLength={100}
@@ -488,9 +567,7 @@ export default function Dashboard() {
 
                     <input
                       value={jobRole}
-                      onChange={e =>
-                        setJobRole(e.target.value)
-                      }
+                      onChange={e => setJobRole(e.target.value)}
                       placeholder="Enter your job role"
                       required
                       maxLength={100}
@@ -510,13 +587,9 @@ export default function Dashboard() {
               <>
                 <div className="panel-heading">
                   <div>
-                    <p className="eyebrow">
-                      STEP 2 OF 2
-                    </p>
+                    <p className="eyebrow">STEP 2 OF 2</p>
 
-                    <h2>
-                      Confirm your details
-                    </h2>
+                    <h2>Confirm your details</h2>
 
                     <p className="muted">
                       Please review your information before saving.
@@ -533,7 +606,6 @@ export default function Dashboard() {
                 )}
 
                 <div className="employee-list">
-
                   <div className="employee-row">
                     <strong>Name</strong>
                     <span>{profileName}</span>
@@ -548,11 +620,9 @@ export default function Dashboard() {
                     <strong>Job role</strong>
                     <span>{jobRole}</span>
                   </div>
-
                 </div>
 
                 <div className="form-actions">
-
                   <button
                     type="button"
                     className="secondary-button"
@@ -581,13 +651,10 @@ export default function Dashboard() {
                       </>
                     )}
                   </button>
-
                 </div>
               </>
             )}
-
           </section>
-
         </main>
       </div>
     );
@@ -602,7 +669,6 @@ export default function Dashboard() {
 
       {/* HEADER */}
       <header className="topbar">
-
         <div className="brand">
           <div className="brand-icon small">
             <Star size={18} fill="currentColor" />
@@ -615,7 +681,6 @@ export default function Dashboard() {
         </div>
 
         <div className="user-area">
-
           <div className="user-info">
             <strong>{profile?.full_name}</strong>
 
@@ -633,20 +698,15 @@ export default function Dashboard() {
           >
             <LogOut size={18} />
           </button>
-
         </div>
-
       </header>
 
       <main className="content">
 
         {/* PAGE HEADING */}
         <div className="page-heading">
-
           <div>
-            <p className="eyebrow">
-              OVERVIEW
-            </p>
+            <p className="eyebrow">OVERVIEW</p>
 
             <h1>
               Welcome, {profile?.full_name?.split(" ")[0]}
@@ -659,14 +719,29 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <button
-            className="secondary-button"
-            onClick={loadData}
-          >
-            <RefreshCw size={16} />
-            Refresh
-          </button>
+          <div style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap"
+          }}>
+            {!isAdmin && (
+              <button
+                className="secondary-button"
+                onClick={openProfileEditor}
+              >
+                <Pencil size={16} />
+                Edit Profile
+              </button>
+            )}
 
+            <button
+              className="secondary-button"
+              onClick={loadData}
+            >
+              <RefreshCw size={16} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -681,9 +756,113 @@ export default function Dashboard() {
           </div>
         )}
 
+        {/* EMPLOYEE PROFILE EDITOR */}
+        {showProfileEditor && !isAdmin && (
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Edit your profile</h2>
+
+                <p className="muted">
+                  Update your employee details and login username.
+                </p>
+              </div>
+
+              <Pencil />
+            </div>
+
+            <form
+              className="employee-form"
+              onSubmit={updateEmployeeProfile}
+            >
+              <label>
+                Full name
+
+                <input
+                  value={editProfileName}
+                  onChange={e => setEditProfileName(e.target.value)}
+                  placeholder="Enter your full name"
+                  minLength={2}
+                  maxLength={100}
+                  required
+                />
+              </label>
+
+              <label>
+                Username
+
+                <input
+                  value={editUsername}
+                  onChange={e => setEditUsername(e.target.value)}
+                  placeholder="Enter your username"
+                  minLength={3}
+                  maxLength={20}
+                  pattern="[a-zA-Z0-9_]+"
+                  required
+                />
+
+                <small className="muted">
+                  Your new username will be used for future logins.
+                  Only letters, numbers and underscores are allowed.
+                </small>
+              </label>
+
+              <label>
+                Department
+
+                <input
+                  value={editDepartment}
+                  onChange={e => setEditDepartment(e.target.value)}
+                  placeholder="Enter your department"
+                  maxLength={100}
+                  required
+                />
+              </label>
+
+              <label>
+                Job role
+
+                <input
+                  value={editJobRole}
+                  onChange={e => setEditJobRole(e.target.value)}
+                  placeholder="Enter your job role"
+                  maxLength={100}
+                  required
+                />
+              </label>
+
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={updatingProfile}
+                >
+                  {updatingProfile ? (
+                    "Saving..."
+                  ) : (
+                    <>
+                      <Save size={16} />
+                      Save Changes
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setShowProfileEditor(false)}
+                  disabled={updatingProfile}
+                >
+                  <X size={16} />
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
         {/* STATISTICS */}
         <section className="stats-grid">
-
           <Stat
             icon={<ClipboardList />}
             label={
@@ -701,19 +880,13 @@ export default function Dashboard() {
           <Stat
             icon={<Award />}
             label="Your leaderboard rank"
-            value={
-              myRank
-                ? `#${myRank}`
-                : "—"
-            }
+            value={myRank ? `#${myRank}` : "—"}
           />
 
           <Stat
             icon={<Star />}
             label="Your total score"
-            value={
-              myLeaderboardEntry?.total_score ?? 0
-            }
+            value={myLeaderboardEntry?.total_score ?? 0}
           />
 
           {isAdmin && (
@@ -723,18 +896,14 @@ export default function Dashboard() {
               value={employees.length}
             />
           )}
-
         </section>
 
         {/* CLIENT RATING FORM */}
         <section className="panel">
-
           <div className="panel-heading">
             <div>
               <h2>
-                {editing
-                  ? "Edit rating"
-                  : "Add a client rating"}
+                {editing ? "Edit rating" : "Add a client rating"}
               </h2>
 
               <p className="muted">
@@ -747,15 +916,12 @@ export default function Dashboard() {
             className="rating-form"
             onSubmit={saveRating}
           >
-
             <label>
               Client name
 
               <input
                 value={clientName}
-                onChange={e =>
-                  setClientName(e.target.value)
-                }
+                onChange={e => setClientName(e.target.value)}
                 placeholder="Enter client name"
                 required
                 maxLength={120}
@@ -767,15 +933,10 @@ export default function Dashboard() {
 
               <select
                 value={rating}
-                onChange={e =>
-                  setRating(e.target.value)
-                }
+                onChange={e => setRating(e.target.value)}
               >
                 {[5, 4, 3, 2, 1].map(n => (
-                  <option
-                    key={n}
-                    value={n}
-                  >
+                  <option key={n} value={n}>
                     {n} {n === 1 ? "star" : "stars"}
                   </option>
                 ))}
@@ -788,29 +949,24 @@ export default function Dashboard() {
               <input
                 type="date"
                 value={ratingDate}
-                onChange={e =>
-                  setRatingDate(e.target.value)
-                }
+                onChange={e => setRatingDate(e.target.value)}
                 required
               />
             </label>
 
             <div className="form-actions">
-
               <button
                 className="primary-button"
                 disabled={saving}
               >
-                {saving
-                  ? "Saving..."
-                  : (
-                    <>
-                      <Save size={16} />
-                      {editing
-                        ? "Update rating"
-                        : "Submit rating"}
-                    </>
-                  )}
+                {saving ? (
+                  "Saving..."
+                ) : (
+                  <>
+                    <Save size={16} />
+                    {editing ? "Update rating" : "Submit rating"}
+                  </>
+                )}
               </button>
 
               {editing && (
@@ -823,23 +979,16 @@ export default function Dashboard() {
                   Cancel
                 </button>
               )}
-
             </div>
-
           </form>
-
         </section>
 
         {/* ADMIN: CREATE EMPLOYEE */}
         {isAdmin && (
           <section className="panel">
-
             <div className="panel-heading">
-
               <div>
-                <h2>
-                  Create employee account
-                </h2>
+                <h2>Create employee account</h2>
 
                 <p className="muted">
                   Create a separate username and password for each team member.
@@ -847,22 +996,18 @@ export default function Dashboard() {
               </div>
 
               <UserPlus />
-
             </div>
 
             <form
               className="employee-form"
               onSubmit={createEmployee}
             >
-
               <label>
                 Employee name
 
                 <input
                   value={employeeName}
-                  onChange={e =>
-                    setEmployeeName(e.target.value)
-                  }
+                  onChange={e => setEmployeeName(e.target.value)}
                   required
                   placeholder="Full name"
                 />
@@ -873,9 +1018,7 @@ export default function Dashboard() {
 
                 <input
                   value={employeeUsername}
-                  onChange={e =>
-                    setEmployeeUsername(e.target.value)
-                  }
+                  onChange={e => setEmployeeUsername(e.target.value)}
                   required
                   minLength={3}
                   maxLength={20}
@@ -890,9 +1033,7 @@ export default function Dashboard() {
                 <input
                   type="password"
                   value={employeePassword}
-                  onChange={e =>
-                    setEmployeePassword(e.target.value)
-                  }
+                  onChange={e => setEmployeePassword(e.target.value)}
                   required
                   minLength={8}
                   placeholder="At least 8 characters"
@@ -903,37 +1044,29 @@ export default function Dashboard() {
                 className="primary-button"
                 disabled={creatingEmployee}
               >
-                {creatingEmployee
-                  ? "Creating..."
-                  : (
-                    <>
-                      <Plus size={16} />
-                      Create employee
-                    </>
-                  )}
+                {creatingEmployee ? (
+                  "Creating..."
+                ) : (
+                  <>
+                    <Plus size={16} />
+                    Create employee
+                  </>
+                )}
               </button>
-
             </form>
 
             {/* EMPLOYEE LIST */}
             <div className="employee-list">
-
-              <strong>
-                Employee accounts
-              </strong>
+              <strong>Employee accounts</strong>
 
               {employees.length ? (
-
                 employees.map(employee => (
                   <div
                     className="employee-row"
                     key={employee.id}
                   >
-
                     <span>
-                      <strong>
-                        {employee.full_name}
-                      </strong>
+                      <strong>{employee.full_name}</strong>
 
                       <br />
 
@@ -949,32 +1082,22 @@ export default function Dashboard() {
                     <span className="muted">
                       Employee
                     </span>
-
                   </div>
                 ))
-
               ) : (
-
                 <p className="muted">
                   No employee accounts yet.
                 </p>
-
               )}
-
             </div>
-
           </section>
         )}
 
         {/* LEADERBOARD */}
         <section className="panel">
-
           <div className="panel-heading">
-
             <div>
-              <h2>
-                Leaderboard
-              </h2>
+              <h2>Leaderboard</h2>
 
               <p className="muted">
                 Ranked by total rating score, then average rating.
@@ -982,21 +1105,15 @@ export default function Dashboard() {
             </div>
 
             <Award />
-
           </div>
 
           {loading ? (
-
             <p className="muted">
               Loading leaderboard...
             </p>
-
           ) : (
-
             <div className="table-wrap">
-
               <table>
-
                 <thead>
                   <tr>
                     <th>Rank</th>
@@ -1010,9 +1127,7 @@ export default function Dashboard() {
                 </thead>
 
                 <tbody>
-
                   {leaderboard.map((row, index) => (
-
                     <tr
                       key={row.user_id}
                       className={
@@ -1021,19 +1136,14 @@ export default function Dashboard() {
                           : ""
                       }
                     >
-
                       <td>
-                        <span
-                          className={`rank-badge rank-${index + 1}`}
-                        >
+                        <span className={`rank-badge rank-${index + 1}`}>
                           {index + 1}
                         </span>
                       </td>
 
                       <td>
-                        <strong>
-                          {row.user_name}
-                        </strong>
+                        <strong>{row.user_name}</strong>
 
                         {row.user_id === user.id && (
                           <span className="you-label">
@@ -1042,60 +1152,36 @@ export default function Dashboard() {
                         )}
                       </td>
 
+                      <td>{row.department || "Not provided"}</td>
+                      <td>{row.job_role || "Not provided"}</td>
+                      <td>{row.total_ratings}</td>
+
                       <td>
-                        {row.department || "Not provided"}
+                        <strong>{row.total_score}</strong>
                       </td>
 
                       <td>
-                        {row.job_role || "Not provided"}
+                        {Number(row.average_rating || 0).toFixed(2)} / 5
                       </td>
-
-                      <td>
-                        {row.total_ratings}
-                      </td>
-
-                      <td>
-                        <strong>
-                          {row.total_score}
-                        </strong>
-                      </td>
-
-                      <td>
-                        {Number(
-                          row.average_rating || 0
-                        ).toFixed(2)} / 5
-                      </td>
-
                     </tr>
-
                   ))}
 
                   {!leaderboard.length && (
                     <tr>
-                      <td
-                        colSpan="7"
-                        className="empty-cell"
-                      >
+                      <td colSpan="7" className="empty-cell">
                         No leaderboard entries yet.
                       </td>
                     </tr>
                   )}
-
                 </tbody>
-
               </table>
-
             </div>
-
           )}
-
         </section>
 
         {/* CLIENT RATING RECORDS */}
         <section className="panel">
-
           <div className="panel-heading">
-
             <div>
               <h2>
                 {isAdmin
@@ -1111,28 +1197,20 @@ export default function Dashboard() {
             </div>
 
             <ClipboardList />
-
           </div>
 
           {loading ? (
-
             <p className="muted">
               Loading records...
             </p>
-
           ) : (
-
             <div className="table-wrap">
-
               <table>
-
                 <thead>
                   <tr>
                     <th>Client</th>
 
-                    {isAdmin && (
-                      <th>Employee</th>
-                    )}
+                    {isAdmin && <th>Employee</th>}
 
                     <th>Rating</th>
                     <th>Date</th>
@@ -1141,20 +1219,14 @@ export default function Dashboard() {
                 </thead>
 
                 <tbody>
-
                   {ratings.map(item => {
-
                     const canManage =
                       isAdmin || item.user_id === user.id;
 
                     return (
-
                       <tr key={item.id}>
-
                         <td>
-                          <strong>
-                            {item.client_name}
-                          </strong>
+                          <strong>{item.client_name}</strong>
                         </td>
 
                         {isAdmin && (
@@ -1177,16 +1249,11 @@ export default function Dashboard() {
                           </small>
                         </td>
 
-                        <td>
-                          {item.rating_date}
-                        </td>
+                        <td>{item.rating_date}</td>
 
                         <td>
-
                           {canManage ? (
-
                             <div className="row-actions">
-
                               <button
                                 className="table-action"
                                 onClick={() => startEdit(item)}
@@ -1197,30 +1264,18 @@ export default function Dashboard() {
 
                               <button
                                 className="table-action danger"
-                                onClick={() =>
-                                  deleteRating(item.id)
-                                }
+                                onClick={() => deleteRating(item.id)}
                                 title="Delete"
                               >
                                 <Trash2 size={15} />
                               </button>
-
                             </div>
-
                           ) : (
-
-                            <span className="muted">
-                              —
-                            </span>
-
+                            <span className="muted">—</span>
                           )}
-
                         </td>
-
                       </tr>
-
                     );
-
                   })}
 
                   {!ratings.length && (
@@ -1233,23 +1288,16 @@ export default function Dashboard() {
                       </td>
                     </tr>
                   )}
-
                 </tbody>
-
               </table>
-
             </div>
-
           )}
-
         </section>
 
         <p className="footer-note">
           Client Rating & Leaderboard · Secure team workspace
         </p>
-
       </main>
-
     </div>
   );
 }
@@ -1258,7 +1306,6 @@ export default function Dashboard() {
 function Stat({ icon, label, value }) {
   return (
     <div className="stat-card">
-
       <div className="stat-icon">
         {icon}
       </div>
@@ -1267,7 +1314,6 @@ function Stat({ icon, label, value }) {
         <span>{label}</span>
         <strong>{value}</strong>
       </div>
-
     </div>
   );
 }
