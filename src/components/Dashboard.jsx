@@ -763,7 +763,7 @@ export default function Dashboard() {
                     <input
                       value={profileName}
                       onChange={e => setProfileName(e.target.value)}
-                      placeholder="Enter your full name"
+                      placeholder="Enter your first & last name"
                       required
                       minLength={2}
                       maxLength={100}
@@ -999,12 +999,12 @@ export default function Dashboard() {
               onSubmit={updateEmployeeProfile}
             >
               <label>
-                Full name
+                First & Last Name
 
                 <input
                   value={editProfileName}
                   onChange={e => setEditProfileName(e.target.value)}
-                  placeholder="Enter your full name"
+                  placeholder="Enter your first & last name"
                   minLength={2}
                   maxLength={100}
                   required
@@ -1234,7 +1234,7 @@ export default function Dashboard() {
                   value={employeeName}
                   onChange={e => setEmployeeName(e.target.value)}
                   required
-                  placeholder="Full name"
+                  placeholder="First & Last Name"
                 />
               </label>
 

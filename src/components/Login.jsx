@@ -42,7 +42,7 @@ export default function Login() {
       if (mode === "signup") {
         // Validate full name
         if (fullName.trim().length < 2) {
-          throw new Error("Please enter your full name.");
+          throw new Error("Please enter your First & Last Name.");
         }
 
         // Create employee account using Supabase Edge Function
@@ -111,11 +111,11 @@ export default function Login() {
 
         <p className="eyebrow">TEAM PERFORMANCE</p>
 
-        <h1>
-          Client Rating
-          <br />
-          & Leaderboard
-        </h1>
+        <img
+          src="/google-reviews-competition.png"
+          alt="Google Reviews Competition"
+          style={{ width: "100%", maxWidth: 280, height: "auto", margin: "0 auto 0.75rem", display: "block" }}
+        />
 
         <p className="muted">
           {mode === "login"
@@ -127,13 +127,13 @@ export default function Login() {
 
           {mode === "signup" && (
             <label>
-              Full name
+              First & Last Name
 
               <input
                 type="text"
                 value={fullName}
                 onChange={e => setFullName(e.target.value)}
-                placeholder="Enter your full name"
+                placeholder="Enter your first & last name"
                 autoComplete="name"
                 required
               />

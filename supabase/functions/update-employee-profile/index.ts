@@ -104,7 +104,7 @@ Deno.serve(async (req: Request) => {
     // Validate submitted details.
     if (fullName.length < 2 || fullName.length > 100) {
       return response(
-        { error: "Full name must be between 2 and 100 characters." },
+        { error: "first & last name must be between 2 and 100 characters." },
         400
       );
     }
