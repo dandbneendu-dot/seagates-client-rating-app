@@ -427,6 +427,29 @@ export default function Dashboard() {
     };
 
     try {
+      let duplicateQuery = supabase
+        .from("ratings")
+        .select("id")
+        .ilike("client_name", payload.client_name)
+        .limit(1);
+
+      if (editing) {
+        duplicateQuery = duplicateQuery.neq("id", editing.id);
+      }
+
+      const { data: existingClients, error: duplicateError } =
+        await duplicateQuery;
+
+      if (duplicateError) {
+        setError(duplicateError.message);
+        return;
+      }
+
+      if (existingClients && existingClients.length > 0) {
+        setError("This client is already added.");
+        return;
+      }
+
       const result = editing
         ? await supabase
             .from("ratings")
