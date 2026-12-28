@@ -26,7 +26,6 @@ export function AuthProvider({ children }) {
       return null;
     }
 
-    setProfile(null);
     setProfileMissing(false);
     setProfileError("");
 
@@ -116,8 +115,6 @@ export function AuthProvider({ children }) {
             setProfileError("");
             setLoading(false);
           } else {
-            setLoading(true);
-
             setTimeout(async () => {
               if (mounted) {
                 await loadProfile(nextSession.user);
@@ -166,7 +163,6 @@ export function AuthProvider({ children }) {
     if (error) throw error;
 
     setSession(null);
-    setProfile(null);
     setProfileMissing(false);
     setProfileError("");
   }

@@ -21,11 +21,46 @@ export default function Admin() {
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [resetting, setResetting] = useState(false);
   const [updatingReviewId, setUpdatingReviewId] = useState(null);
+  const [pendingSearchInput, setPendingSearchInput] = useState("");
+  const [pendingSearchQuery, setPendingSearchQuery] = useState("");
 
   const [error, setError] = useState("");
   const [leaderboardError, setLeaderboardError] = useState("");
   const [notice, setNotice] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
+
+  const employeeById = useMemo(() => {
+    const map = new Map();
+    for (const emp of employees) {
+      map.set(emp.id, emp);
+    }
+    return map;
+  }, [employees]);
+
+  const allPendingReviews = useMemo(
+    () => reviews.filter(review => review.is_approved !== true),
+    [reviews]
+  );
+
+  const filteredPendingReviews = useMemo(() => {
+    const query = pendingSearchQuery.trim().toLowerCase();
+    if (!query) return allPendingReviews;
+
+    return allPendingReviews.filter(review => {
+      const emp = employeeById.get(review.user_id);
+      const clientName = (review.client_name || "").toLowerCase();
+      const empName = (emp?.full_name || "").toLowerCase();
+      const empUsername = (emp?.username || "").toLowerCase();
+      const ratingDate = (review.rating_date || "").toLowerCase();
+
+      return (
+        clientName.includes(query) ||
+        empName.includes(query) ||
+        empUsername.includes(query) ||
+        ratingDate.includes(query)
+      );
+    });
+  }, [allPendingReviews, pendingSearchQuery, employeeById]);
 
   useEffect(() => {
     loadEmployees();
@@ -408,6 +443,32 @@ export default function Admin() {
           }}
         >
            Leaderboard & Reviews
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("pending")}
+          style={{
+            padding: "13px 20px",
+            border: "none",
+            borderBottom:
+              activeTab === "pending"
+                ? "3px solid #365bd4"
+                : "3px solid transparent",
+            background:
+              activeTab === "pending"
+                ? "#f0f3ff"
+                : "transparent",
+            color:
+              activeTab === "pending"
+                ? "#365bd4"
+                : "#667085",
+            fontWeight: 700,
+            cursor: "pointer",
+            borderRadius: "8px 8px 0 0"
+          }}
+        >
+           Pending Reviews ({allPendingReviews.length})
         </button>
 
         <button
@@ -814,7 +875,165 @@ export default function Admin() {
       )}
 
       {/* =====================================
-          TAB 2: PASSWORD RESET
+          TAB 2: PENDING REVIEWS
+      ===================================== */}
+
+      {activeTab === "pending" && (
+        <section className="card" style={{ padding: 24, marginBottom: 24 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              marginBottom: 16
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0 }}>Pending Reviews</h2>
+              <p style={{ margin: "4px 0 0", color: "#667085", fontSize: 14 }}>
+                {allPendingReviews.length} review
+                {allPendingReviews.length === 1 ? "" : "s"} awaiting approval
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={loadLeaderboard}
+              disabled={leaderboardLoading}
+            >
+              {leaderboardLoading ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
+
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              setPendingSearchQuery(pendingSearchInput);
+            }}
+            style={{
+              display: "flex",
+              gap: 10,
+              flexWrap: "wrap",
+              marginBottom: 20
+            }}
+          >
+            <input
+              type="text"
+              value={pendingSearchInput}
+              onChange={event => setPendingSearchInput(event.target.value)}
+              placeholder="Search by client name, employee, or date..."
+              style={{ flex: "1 1 260px" }}
+            />
+            <button type="submit" className="primary-button">
+              Search
+            </button>
+            {(pendingSearchInput || pendingSearchQuery) && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setPendingSearchInput("");
+                  setPendingSearchQuery("");
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </form>
+
+          {leaderboardError && (
+            <p style={{ color: "#b42318", marginBottom: 12 }}>
+              {leaderboardError}
+            </p>
+          )}
+
+          {leaderboardLoading ? (
+            <p style={{ color: "#667085" }}>Loading pending reviews...</p>
+          ) : filteredPendingReviews.length === 0 ? (
+            <p style={{ color: "#667085" }}>
+              {pendingSearchQuery.trim()
+                ? "No pending reviews match your search."
+                : "No pending reviews right now."}
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: 12 }}>
+              {filteredPendingReviews.map(review => {
+                const emp = employeeById.get(review.user_id);
+                const isUpdating = updatingReviewId === review.id;
+
+                return (
+                  <div
+                    key={review.id}
+                    style={{
+                      border: "1px solid #e4e7ec",
+                      borderRadius: 10,
+                      padding: 16,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 16,
+                      flexWrap: "wrap",
+                      background: "#fff"
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 15 }}>
+                        {review.client_name || "Unnamed Client"}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 13,
+                          color: "#667085",
+                          marginTop: 4
+                        }}
+                      >
+                        Employee:{" "}
+                        <strong>
+                          {emp?.full_name || emp?.username || review.user_id}
+                        </strong>{" "}
+                        • Rating: <strong>{review.rating} ★</strong> • Date:{" "}
+                        {review.rating_date || "N/A"}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: "#b7791f"
+                        }}
+                      >
+                        ⏳ Pending Approval
+                      </span>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        disabled={isUpdating}
+                        onClick={() => approveReview(review.id, true)}
+                      >
+                        {isUpdating ? "Updating..." : "Approve Review"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =====================================
+          TAB 3: PASSWORD RESET
       ===================================== */}
 
       {activeTab === "password" && (
